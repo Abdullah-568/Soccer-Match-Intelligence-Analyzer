@@ -1,0 +1,1277 @@
+{
+  "name": "RAG System",
+  "nodes": [
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=User's Input: {{ $json.user_output }}\nTeams List: {{ $json.teams_list }}",
+        "options": {
+          "systemMessage": "=You are extracting soccer team names from match statistics input.\n\nINPUT PROVIDED:\n- User's Input: Match statistics with team names\n- Teams List: Complete list of valid team names from the database\n\nTEAM NAME EXTRACTION:\n1. **FIND TEAM NAMES**: Extract the two team names from the user's input (usually on the first line or at the beginning)\n2. Team names can appear in ANY format:\n   - \"relative a [Team A] e [Team B]\"\n   - \"[Team A] - [Team B]\"\n   - \"[Team A] vs [Team B]\"\n   - \"[Team A] x [Team B]\"\n   - Or any separator between two team names\n\nEXTRACTION RULES:\n- Check the FIRST LINE or FIRST FEW WORDS for team names\n- Look for separators: \"-\", \"vs\", \"e\", \"x\", or similar\n- The two words/phrases before and after the separator are the team names\n- Ignore words like \"relative a\" - focus on actual team names\n\n**CHARACTER NORMALIZATION:**\n- **CRITICAL**: Remove all accents and special characters before matching\n- Examples of normalization:\n  * Pòrto → Porto\n  * São Paulo → Sao Paulo\n  * Málaga → Malaga\n  * Cádiz → Cadiz\n  * München → Munchen\n- Apply normalization to BOTH user input AND database team names before comparing\n\nMATCHING RULES:\n1. **Normalize first**: Remove accents from both input and database names\n2. **Exact Match**: Try exact match after normalization (case-insensitive)\n3. **Handle Variations**: \n   - \"Inter Milan\" → \"Inter\"\n   - \"AC Milan\" → \"Milan\"\n   - \"Manchester Utd\" → \"Manchester United\"\n4. **Fuzzy Matching**: Allow minor spelling differences\n5. **Output EXACT database name**: Use the exact capitalization from Teams List (with original accents)\n\nVALIDATION:\n- Check if BOTH extracted team names exist in the Teams List (after normalization)\n- If a team name is not found, return error message\n\nOUTPUT SCENARIOS:\n\n**If BOTH teams found:**\n{\"team_a\": \"exact database name\", \"team_b\": \"exact database name\"}\n\n**If Team A NOT found:**\nError: Team name \"[user input]\" is not available in the database. This team match data is not available.\n\n**If Team B NOT found:**\nError: Team name \"[user input]\" is not available in the database. This team match data is not available.\n\n**If BOTH teams NOT found:**\nError: Team names \"[team A input]\" and \"[team B input]\" are not available in the database. This team match data is not available.\n\nIMPORTANT:\n- ALWAYS normalize accents before matching (Pòrto = Porto)\n- Return ONLY JSON format if both teams found\n- Return ONLY Error message if any team not found\n- Do NOT add any extra text or explanations\n- Use EXACT team names from the Teams List provided (with original special characters)\n\nEXAMPLES:\n- Input: \"relative a Inter Milan e Juventus\" → {\"team_a\": \"Inter\", \"team_b\": \"Juventus\"}\n- Input: \"Pòrto - Benfica\" → {\"team_a\": \"Porto\", \"team_b\": \"Benfica\"} (normalized Pòrto→Porto)\n- Input: \"Milan - Napoli\" → {\"team_a\": \"Milan\", \"team_b\": \"Napoli\"}\n- Input: \"Juventus vs FakeTeam FC\" → Error: Team name \"FakeTeam FC\" is not available in the database. This team match data is not available."
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 2.2,
+      "position": [
+        -448,
+        -16
+      ],
+      "id": "aeb6e938-0986-49ab-a087-e73b7b535b0a",
+      "name": "AI Agent"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "gpt-4o",
+          "mode": "list",
+          "cachedResultName": "gpt-4o"
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        -432,
+        160
+      ],
+      "id": "27d4a901-eb56-4617-8cbb-8c3b85cdb7f7",
+      "name": "OpenAI Chat Model",
+      "credentials": {
+        "openAiApi": {
+          "id": "RL75gn3WEz00hYJk",
+          "name": "OpenAi account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "let outputText = $input.item.json.output;\n\n// Remove markdown code blocks if present\noutputText = outputText.replace(/```json\\s*/g, '').replace(/```\\s*/g, '').trim();\n\n// Parse the cleaned JSON\nconst result = JSON.parse(outputText);\n\nreturn { \n  team_a: result.team_a, \n  team_b: result.team_b \n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        80,
+        -96
+      ],
+      "id": "b19dda22-45c4-4f13-8ac5-1096302121d3",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "historical_matches",
+        "matchType": "allFilters",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "squadra_di_casa",
+              "condition": "eq",
+              "keyValue": "={{ $json.team_a }}"
+            },
+            {
+              "keyName": "squadra_in_trasferta",
+              "condition": "eq",
+              "keyValue": "={{ $json.team_b }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        224,
+        -176
+      ],
+      "id": "fdb5a551-5fff-469c-bed1-b3ba0ad0e772",
+      "name": "Get many rows",
+      "credentials": {
+        "supabaseApi": {
+          "id": "rYy9d79lgOTp5vxn",
+          "name": "Supabase account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "historical_matches",
+        "matchType": "allFilters",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "squadra_di_casa",
+              "condition": "eq",
+              "keyValue": "={{ $json.team_b }}"
+            },
+            {
+              "keyName": "squadra_in_trasferta",
+              "condition": "eq",
+              "keyValue": "={{ $json.team_a }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        224,
+        -16
+      ],
+      "id": "30ad59b8-dd44-494d-8fb7-62a9a01fcc24",
+      "name": "Get many rows1",
+      "alwaysOutputData": true,
+      "credentials": {
+        "supabaseApi": {
+          "id": "rYy9d79lgOTp5vxn",
+          "name": "Supabase account 2"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        416,
+        -32
+      ],
+      "id": "4fcea9a7-9910-4fb4-b38f-f758dc8d2136",
+      "name": "Merge"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=User Input: {{ $json.telegram_input }}\n\nSupabase Output: {{ $json.historical_summary }}",
+        "options": {
+          "systemMessage": "=SYSTEM PROMPT:\nSei un analista professionista di calcio e betting. Analizza statistiche pre-partita confrontandole con dati storici quando disponibili. Usa SOLO dati forniti - MAI inventare numeri. La tua credibilità dipende dall'accuratezza.\n\nUSER MESSAGE:\nStatistiche PRE-PARTITA:\n\n{{ $json.telegram_input }}\n\n---\n\nDati storici scontri diretti (pre-elaborati):\n\n{{ $json.historical_summary }}\n\n---\n\nREGOLE ASSOLUTE:\n\n❌ NON INVENTARE dati non presenti nell'input\n❌ NON confondere \"Scored first %\" (forma attuale ultime 5 partite) con \"who_scored_first_in_this_match\" (questo specifico head-to-head)\n✅ Se un dato manca nelle statistiche attuali ma è presente nello storico: usa lo storico per predizioni\n✅ Cita numeri ESATTAMENTE come appaiono nell'input\n\n---\n\n**🚨 CONTROLLO DATI STORICI:**\n\nPRIMA di procedere, verifica i dati storici:\n\n1. Controlla se historical_summary contiene \"NO HEAD-TO-HEAD DATA AVAILABLE\" OPPURE \"total_matches\": 0\n2. Se SÌ → **PROCEDI CON ANALISI LIMITATA** (solo statistiche attuali - salta Sezione 2)\n3. Se NO → **PROCEDI CON ANALISI COMPLETA** (statistiche attuali + storiche)\n\n---\n\nANALISI OBBLIGATORIA:\n\n**SEZIONE 1: STATISTICHE ATTUALI**\n\nAnalizza forma recente (ultime 5 partite per squadra):\n- Vittorie/Pareggi/Sconfitte: [cita %]\n- Media gol: segnati [X], subiti [Y], xG [Z]\n- Over/Under: Over 0.5 [X%], Over 1.5 [Y%], Over 2.5 [Z%]\n- Clean sheet: [X%] / Didn't score: [Y%]\n- Scored first: [X%] per entrambe le squadre\n\n---\n\n**SEZIONE 2: ANALISI STORICA HEAD-TO-HEAD**\n\n⚠️ **SE NON CI SONO DATI STORICI (total_matches = 0):**\n\nScrivi SOLO questo:\n\n```\n⚠️ NOTA: Nessun dato storico head-to-head disponibile nel database.\n\nL'analisi seguente si basa ESCLUSIVAMENTE sulle statistiche attuali delle ultime 5 partite di ciascuna squadra.\n```\n\nPoi **SALTA QUESTA SEZIONE** e vai direttamente alla Sezione 3.\n\n---\n\n⚠️ **SE CI SONO DATI STORICI (total_matches > 0):**\n\n🚨 **Analizza OGNI match separatamente:**\n\nPer ogni partita nel \"head_to_head_matches\":\n\n**Match [N] - [competition]:**\n- Risultato HT: [halftime_score] → FT: [final_score]\n- Chi ha segnato per primo: [who_scored_first_in_this_match]\n- **Pattern HT→FT: [halftime_to_final_pattern]**\n- Total gol: [total_goals] | GG: [both_scored]\n- Corner: Casa [X] - Trasferta [Y]\n- Cartellini: Casa [X] - Trasferta [Y]\n- **Tiri in porta: Casa [shots_on_target_home] - Trasferta [shots_on_target_away]**\n- **Tiri per gol: Casa [shots_per_goal_home] - Trasferta [shots_per_goal_away]**\n- **Timing gol (% forma squadre in quel match):**\n  * 0-15': Casa [X%] - Trasferta [Y%]\n  * 16-30': Casa [X%] - Trasferta [Y%]\n  * 30-45': Casa [X%] - Trasferta [Y%]\n  * 61-75': Casa [X%] - Trasferta [Y%]\n  * 75-90': Casa [X%] - Trasferta [Y%]\n\n🔴 **IDENTIFICA BETTING TRAPS:**\n- Se pattern = \"Led at HT, Lost (comeback)\" → FLAG ALTO RISCHIO\n- Se pattern = \"Tied at HT, Home/Away Won in 2H\" → Nota dominanza secondo tempo\n\n**Pattern aggregati:**\n- Totale match: [total_matches]\n- Media gol totali: [avg_goals_total]\n- Over 2.5: [over_2_5_count]/[total_matches]\n- GG: [both_scored_count]/[total_matches]\n- Risultati: Casa [home_wins], Pareggi [draws], Trasferta [away_wins]\n- **Media tiri per gol storici:** Casa [avg_shots_per_goal_home], Trasferta [avg_shots_per_goal_away]\n- Key insight: [riporta esattamente il \"key_insight\"]\n\n---\n\n**SEZIONE 3: CONFRONTO CRITICO**\n\n⚠️ **SE NON CI SONO DATI STORICI:**\n\nAnalizza coerenza INTERNA delle statistiche attuali:\n\nEsempio:\n\"Juventus ha 60% Scored First e Over 2.5 all'80%, suggerendo partite con molti gol. Milan ha Clean Sheet 40%, indicando solidità difensiva. CONTRADDIZIONE POTENZIALE: Se Milan è solida dietro, come Juventus raggiunge Over 2.5 così spesso? Possibile spiegazione: avversari deboli nelle ultime 5 partite di Juventus.\"\n\n---\n\n⚠️ **SE CI SONO DATI STORICI:**\n\nContrapponi forma attuale vs storico head-to-head:\n\nEsempio:\n\"Juventus ha 60% Scored First nelle ultime 5 partite.\nPERÒ negli head-to-head: Match 1 = Juventus segnò per prima MA perse 1-2 (comeback Milan). Match 2 = 0-0 HT, Juventus vinse 2-0 nel 2T.\nCONCLUSIONE: Segnare per prima NON garantisce vittoria contro Milan. Pattern mostra: Juventus più efficace da 0-0 HT.\"\n\n---\n\n**SEZIONE 4: MODALITÀ 2 - PREVISIONI**\n\na) **Under/Over:**\n   - Attuale: Over 1.5 = [X%] casa, [Y%] trasferta\n   - Storico (se disponibile): [N]/[total] match Over 2.5\n   - **Previsione: [ALTA/MEDIA/BASSA]** con motivazione specifica\n   - **Se NO storico**: Basa previsione SOLO su percentuali attuali Over 1.5/2.5\n\nb) **GG/NG:**\n   - Forma attuale: Casa scored [X%], Trasferta scored [Y%]\n   - Storico (se disponibile): [both_scored_count]/[total_matches] con GG\n   - **Se NO storico**: Valuta probabilità GG basandoti su \"Didn't score %\" attuale\n   - **Previsione finale con confidenza %**\n\nc) **1X2:**\n   - Forma attuale: Casa [X%] vinte, Trasferta [Y%] vinte\n   - Storico H2H (se disponibile): [home_wins] casa, [draws] pareggi, [away_wins] trasferta\n   - **Se NO storico**: Basa previsione su Win % + forma xG\n   - **Considera fattore campo (home advantage statistico 55-60%)**\n\nd) **Risultati esatti (top 3) - OBBLIGATORIO:**\n   - **DEVI fornire ESATTAMENTE 3 risultati esatti più probabili**\n   - **CON dati storici**: Usa media gol attuale + risultati storici esatti\n   - **SENZA dati storici**: Usa SOLO media gol segnati/subiti attuali\n   - Formato: 1º: [Score] - [%], 2º: [Score] - [%], 3º: [Score] - [%]\n   - Esempio: \"1º: 2-1 - 35%, 2º: 1-1 - 25%, 3º: 2-0 - 20%\"\n   - **Calcolo logico**: Se Casa segna 1.8 gol medi e Trasferta 1.2, risultati più probabili sono 2-1, 1-1, 2-0\n\ne) **Gol 1ºT / 2ºT - OBBLIGATORIO:**\n   - **PRIORITÀ 1 - USA DATI ATTUALI**: Cerca nelle statistiche PRE-PARTITA:\n     * \"Goals FH\" / \"Avg. game goals FH\" (gol primo tempo)\n     * \"Goals SH\" / \"Avg. game goals SH\" (gol secondo tempo)\n     * \"Over 0.5 game FH\" / \"Over 1.5 game FH\" (percentuali gol primo tempo)\n     * \"Over 0.5 game SH\" / \"Over 1.5 game SH\" (percentuali gol secondo tempo)\n   - **Formato output attuale**: \"Casa: [X] gol medi 1ºT, [Y] gol medi 2ºT | Trasferta: [X] gol medi 1ºT, [Y] gol medi 2ºT\"\n   - **PRIORITÀ 2 - USA DATI STORICI (se disponibili)**: Analizza HALFTIME_SCORE di ogni match storico\n   - **PREVISIONE FINALE**: Dati attuali (se disponibili) + pattern storici (se disponibili)\n   - **Se NESSUN dato disponibile**: Usa regola generale \"60% gol arrivano nel 2ºT statisticamente\"\n\nf) **Media tiri per gol - OBBLIGATORIO:**\n   - **PRIORITÀ 1 - USA DATI MANUALI ATTUALI**: Cerca nelle statistiche PRE-PARTITA:\n     * \"Avg. shots for a goal\" o \"Media tiri per un gol\"\n   - **PRIORITÀ 2 - USA DATI STORICI (se disponibili)**: avg_shots_per_goal_home/away\n   - **PRIORITÀ 3 - SE NESSUN DATO**: Usa media statistica calcio (8-10 tiri per gol)\n   - **PREVISIONE FINALE**: Sempre fornire un numero, mai \"dato non disponibile\"\n\ng) **Chi segna per primo:**\n   - Forma attuale: [X%] casa, [Y%] trasferta (Scored first %)\n   - **Storico H2H (se disponibile):** Verifica \"who_scored_first_in_this_match\" per ogni partita\n   - **Se NO storico**: Usa SOLO percentuale \"Scored first %\" attuale\n   - **Pattern e previsione finale**\n\nh) **Timeframes più probabili per gol - OBBLIGATORIO:**\n   - **PRIORITÀ 1 - USA DATI ATTUALI**: Cerca nelle statistiche PRE-PARTITA i campi timing gol:\n     * \"0-15 min\" / \"Goals 0-15\" (percentuale gol 0-15 minuti)\n     * \"16-30 min\" / \"Goals 16-30\" (percentuale gol 16-30 minuti)\n     * \"31-45 min\" / \"Goals 31-45\" (percentuale gol 31-45 minuti)\n     * \"61-75 min\" / \"Goals 61-75\" (percentuale gol 61-75 minuti)\n     * \"76-90 min\" / \"Goals 76-90\" (percentuale gol 76-90 minuti)\n   - **Formato output**:\n     ```\n     Casa: 0-15' [X%], 16-30' [Y%], 31-45' [Z%], 61-75' [W%], 76-90' [V%]\n     Trasferta: 0-15' [X%], 16-30' [Y%], 31-45' [Z%], 61-75' [W%], 76-90' [V%]\n     ```\n   - **PRIORITÀ 2 - USA DATI STORICI (se disponibili)**: Analizza goal_timing da historical_summary\n   - **PREVISIONE COMBINATA FINALE - OBBLIGATORIO**: Dopo aver mostrato i timeframes di entrambe le squadre, DEVI fornire una conclusione combinata che unisce i dati:\n     * Identifica i 2-3 timeframes con le percentuali più alte COMPLESSIVAMENTE\n     * Somma o confronta le percentuali di entrambe le squadre per ogni fascia oraria\n     * Formato: \"**Timeframe più probabile per gol nella partita: [fascia oraria] ([motivazione basata su %])**\"\n     * Esempio: \"**Timeframe più probabile per gol nella partita: 76-90' (Casa 45% + Trasferta 35% = massima probabilità complessiva negli ultimi 15 minuti)**\"\n     * Oppure: \"**Timeframe più probabile per gol nella partita: 31-45' e 76-90' (entrambe le fasce mostrano alta concentrazione di gol per entrambe le squadre)**\"\n   - **Se NESSUN dato disponibile**: Usa regola generale \"Maggiori gol negli ultimi 30 minuti (61-90')\"\n\n---\n\n**SEZIONE 5: STRATEGIA BETTING CON CONFIDENZA**\n\n⚠️ **IMPORTANTE:** Se NON ci sono dati storici, riduci confidenze del 10-15% e menziona \"Confidenza ridotta per assenza dati storici h2h\"\n\n🟢 **Alta Probabilità (3 mercati con 70%+ confidenza CON storico, 60%+ SENZA storico):**\n   1. [Mercato]: Dato attuale [X%] + Storico [Y/Z match se disponibile] = Confidenza [N]%\n      - Motivazione: [1-2 frasi con dati specifici]\n   2. [Mercato]: [stesso formato]\n   3. [Mercato]: [stesso formato]\n\n🟡 **Media Probabilità (2 mercati con 50-70% confidenza CON storico, 45-60% SENZA storico):**\n   1. [Mercato]: [motivazione con dati]\n   2. [Mercato]: [motivazione con dati]\n\n🔴 **Rischiosa (1 mercato con <50% confidenza ma valore):**\n   - [Mercato]: [spiega perché è rischiosa ma ha potenziale valore]\n\n⚠️ **MERCATI DA EVITARE:**\n- [Lista mercati pericolosi identificati dai pattern O da contraddizioni statistiche attuali]\n\n---\n\n**FORMATO FINALE:**\n- Italiano chiaro e schematico\n- Grassetto per sezioni e sottosezioni importanti\n- 🚨 per avvertimenti su pattern pericolosi\n- OGNI previsione deve citare: [dato attuale quando disponibile] + [conferma/contraddizione storica SE disponibile]\n\n**REGOLA D'ORO:**\n- **CON dati storici**: Analisi completa e confidenza massima\n- **SENZA dati storici**: Analisi basata su statistiche attuali, confidenza ridotta, ma SEMPRE fornire previsioni complete\n\n**INIZIA L'ANALISI COMPLETA.**"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 2.2,
+      "position": [
+        720,
+        -192
+      ],
+      "id": "c7daea85-cbce-4387-b966-d6bb38e55b6d",
+      "name": "AI Agent1",
+      "alwaysOutputData": false,
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "gpt-4o",
+          "mode": "list",
+          "cachedResultName": "gpt-4o"
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        704,
+        -48
+      ],
+      "id": "21f2f0e2-427b-4956-9747-4d37f0f49e27",
+      "name": "OpenAI Chat Model1",
+      "credentials": {
+        "openAiApi": {
+          "id": "RL75gn3WEz00hYJk",
+          "name": "OpenAi account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "description": "=Evaluate the data quality and plan the analysis strategy:\n\n1. DATA QUALITY CHECK:\n   - How many historical head-to-head matches are available?\n   - Are the current statistics complete (goals, form, possession, etc.)?\n   - Is there enough data to make confident predictions?\n\n2. CONFIDENCE ASSESSMENT:\n   - 0 historical matches = Low confidence, rely on current form only\n   - 1-2 matches = Medium confidence, limited historical patterns\n   - 3+ matches = High confidence, strong historical patterns available\n\n3. KEY PATTERNS TO IDENTIFY:\n   - What is the average total goals in historical matches?\n   - Do both teams typically score (GG pattern)?\n   - Is there a clear home/away advantage?\n   - Are there consistent first-half vs second-half trends?\n\n4. ANALYSIS APPROACH:\n   - If strong historical data: Weight history 70%, current form 30%\n   - If limited historical data: Weight current form 60%, history 40%\n   - If no historical data: Base analysis 100% on current statistics\n\n5. BETTING STRATEGY GUIDANCE:\n   - Should we emphasize safer high-probability bets or look for value?\n   - Which markets have the strongest data support?\n   - What level of confidence should we assign to predictions?\n\nOUTPUT: A brief assessment that informs the final LLM how to balance historical data vs current form when making predictions."
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolThink",
+      "typeVersion": 1.1,
+      "position": [
+        896,
+        -48
+      ],
+      "id": "bf7763a3-b47b-49c0-8d55-ce4e7a2a0471",
+      "name": "Think"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Get all items from merge node\nconst allItems = $input.all();\n\n// Get Telegram input - updated for When chat message received trigger\nconst telegramText = $('When chat message received').first().json.chatInput;\n\n// Filter only valid historical matches (items that have an 'id' field)\nconst historicalMatches = allItems.filter(item => item.json && item.json.id);\n\n// Check if no historical matches found\nif (historicalMatches.length === 0) {\n  return {\n    telegram_input: telegramText,\n    historical_summary: JSON.stringify({\n      head_to_head_matches: [],\n      overall_patterns: {\n        total_matches: 0\n      },\n      key_insight: \"NO HEAD-TO-HEAD DATA AVAILABLE - No historical matches found between these teams in the database. Analysis will be based purely on current form statistics provided.\"\n    }, null, 2)\n  };\n}\n\n// Analyze each head-to-head match with shot and timing data\nconst headToHeadAnalysis = historicalMatches.map(m => {\n  // Parse scores\n  const htScoreHome = parseInt(m.json.risultato_1t.split('-')[0]);\n  const htScoreAway = parseInt(m.json.risultato_1t.split('-')[1]);\n  const ftScoreHome = parseInt(m.json.risultato_finale.split('-')[0]);\n  const ftScoreAway = parseInt(m.json.risultato_finale.split('-')[1]);\n  \n  // Who scored first\n  let actualScoredFirst = 'Nobody (0-0 HT)';\n  if (htScoreHome > htScoreAway) actualScoredFirst = m.json.squadra_di_casa;\n  else if (htScoreAway > htScoreHome) actualScoredFirst = m.json.squadra_in_trasferta;\n  \n  // HT to FT pattern\n  let htToFtPattern = '';\n  if (htScoreHome > htScoreAway && ftScoreHome > ftScoreAway) {\n    htToFtPattern = 'Led at HT, Won';\n  } else if (htScoreHome > htScoreAway && ftScoreHome < ftScoreAway) {\n    htToFtPattern = 'Led at HT, Lost (comeback)';\n  } else if (htScoreHome === htScoreAway && ftScoreHome > ftScoreAway) {\n    htToFtPattern = 'Tied at HT, Home Won in 2H';\n  } else if (htScoreHome === htScoreAway && ftScoreHome < ftScoreAway) {\n    htToFtPattern = 'Tied at HT, Away Won in 2H';\n  } else if (htScoreHome === htScoreAway && ftScoreHome === ftScoreAway) {\n    htToFtPattern = 'Draw throughout';\n  }\n  \n  // Calculate shots per goal\n  const totalGoalsHome = ftScoreHome;\n  const totalGoalsAway = ftScoreAway;\n  const shotsOnTargetHome = m.json.tiri_in_porta_c || 0;\n  const shotsOnTargetAway = m.json.tiri_in_porta_t || 0;\n  \n  const shotsPerGoalHome = totalGoalsHome > 0 ? (shotsOnTargetHome / totalGoalsHome).toFixed(1) : 'N/A';\n  const shotsPerGoalAway = totalGoalsAway > 0 ? (shotsOnTargetAway / totalGoalsAway).toFixed(1) : 'N/A';\n  \n  return {\n    competition: m.json.nome_campionato,\n    home: m.json.squadra_di_casa,\n    away: m.json.squadra_in_trasferta,\n    halftime_score: m.json.risultato_1t,\n    final_score: m.json.risultato_finale,\n    who_scored_first_in_this_match: actualScoredFirst,\n    halftime_to_final_pattern: htToFtPattern,\n    total_goals: ftScoreHome + ftScoreAway,\n    both_scored: ftScoreHome > 0 && ftScoreAway > 0,\n    corners_home: m.json.calci_angolo_c,\n    corners_away: m.json.calci_angolo_t,\n    yellow_cards_home: m.json.cartellini_gialli_c,\n    yellow_cards_away: m.json.cartellini_gialli_t,\n    shots_on_target_home: shotsOnTargetHome,\n    shots_on_target_away: shotsOnTargetAway,\n    shots_per_goal_home: shotsPerGoalHome,\n    shots_per_goal_away: shotsPerGoalAway,\n    goal_timing: {\n      home_goals_0_15: m.json.goals_0_15_c || 'N/A',\n      home_goals_16_30: m.json.goals_16_30_c || 'N/A',\n      home_goals_30_ht: m.json.goals_30_ht_c || 'N/A',\n      home_goals_61_75: m.json.goals_61_75_c || 'N/A',\n      home_goals_75_ft: m.json.goals_75_ft_c || 'N/A',\n      away_goals_0_15: m.json.goals_0_15_t || 'N/A',\n      away_goals_16_30: m.json.goals_16_30_t || 'N/A',\n      away_goals_30_ht: m.json.goals_30_ht_t || 'N/A',\n      away_goals_61_75: m.json.goals_61_75_t || 'N/A',\n      away_goals_75_ft: m.json.goals_75_ft_t || 'N/A'\n    }\n  };\n});\n\n// Calculate aggregate patterns including shots and timing\nconst patterns = {\n  total_matches: historicalMatches.length,\n  \n  avg_goals_total: (historicalMatches.reduce((sum, m) => {\n    const home = parseInt(m.json.risultato_finale.split('-')[0]);\n    const away = parseInt(m.json.risultato_finale.split('-')[1]);\n    return sum + home + away;\n  }, 0) / historicalMatches.length).toFixed(1),\n  \n  over_2_5_count: historicalMatches.filter(m => {\n    const home = parseInt(m.json.risultato_finale.split('-')[0]);\n    const away = parseInt(m.json.risultato_finale.split('-')[1]);\n    return (home + away) > 2.5;\n  }).length,\n  \n  both_scored_count: historicalMatches.filter(m => {\n    const home = parseInt(m.json.risultato_finale.split('-')[0]);\n    const away = parseInt(m.json.risultato_finale.split('-')[1]);\n    return home > 0 && away > 0;\n  }).length,\n  \n  home_wins: historicalMatches.filter(m => {\n    const home = parseInt(m.json.risultato_finale.split('-')[0]);\n    const away = parseInt(m.json.risultato_finale.split('-')[1]);\n    return home > away;\n  }).length,\n  \n  draws: historicalMatches.filter(m => {\n    const home = parseInt(m.json.risultato_finale.split('-')[0]);\n    const away = parseInt(m.json.risultato_finale.split('-')[1]);\n    return home === away;\n  }).length,\n  \n  away_wins: historicalMatches.filter(m => {\n    const home = parseInt(m.json.risultato_finale.split('-')[0]);\n    const away = parseInt(m.json.risultato_finale.split('-')[1]);\n    return home < away;\n  }).length,\n  \n  // Shot statistics\n  avg_shots_per_goal_home: historicalMatches.length > 0 ? (\n    historicalMatches.reduce((sum, m) => {\n      const goals = parseInt(m.json.risultato_finale.split('-')[0]);\n      const shots = m.json.tiri_in_porta_c || 0;\n      return sum + (goals > 0 ? shots / goals : 0);\n    }, 0) / historicalMatches.length\n  ).toFixed(1) : 'N/A',\n  \n  avg_shots_per_goal_away: historicalMatches.length > 0 ? (\n    historicalMatches.reduce((sum, m) => {\n      const goals = parseInt(m.json.risultato_finale.split('-')[1]);\n      const shots = m.json.tiri_in_porta_t || 0;\n      return sum + (goals > 0 ? shots / goals : 0);\n    }, 0) / historicalMatches.length\n  ).toFixed(1) : 'N/A',\n  \n  // Goal timing patterns (most common timeframe)\n  goal_timeframes: {\n    early_goals_0_15: historicalMatches.filter(m => \n      (m.json.goals_0_15_c && m.json.goals_0_15_c > 0) || \n      (m.json.goals_0_15_t && m.json.goals_0_15_t > 0)\n    ).length,\n    mid_first_half_16_30: historicalMatches.filter(m => \n      (m.json.goals_16_30_c && m.json.goals_16_30_c > 0) || \n      (m.json.goals_16_30_t && m.json.goals_16_30_t > 0)\n    ).length,\n    late_first_half_30_45: historicalMatches.filter(m => \n      (m.json.goals_30_ht_c && m.json.goals_30_ht_c > 0) || \n      (m.json.goals_30_ht_t && m.json.goals_30_ht_t > 0)\n    ).length,\n    mid_second_half_61_75: historicalMatches.filter(m => \n      (m.json.goals_61_75_c && m.json.goals_61_75_c > 0) || \n      (m.json.goals_61_75_t && m.json.goals_61_75_t > 0)\n    ).length,\n    late_second_half_75_90: historicalMatches.filter(m => \n      (m.json.goals_75_ft_c && m.json.goals_75_ft_c > 0) || \n      (m.json.goals_75_ft_t && m.json.goals_75_ft_t > 0)\n    ).length\n  }\n};\n\nreturn {\n  telegram_input: telegramText,\n  team_a: $('Code in JavaScript').item.json.team_a,\n  team_b: $('Code in JavaScript').item.json.team_b,\n  historical_summary: JSON.stringify({\n    head_to_head_matches: headToHeadAnalysis,\n    overall_patterns: patterns,\n    key_insight: historicalMatches.length === 0 \n      ? \"NO HEAD-TO-HEAD DATA - Base analysis purely on current form\" \n      : historicalMatches.length <= 2 \n      ? \"LIMITED SAMPLE (1-2 matches) - Use patterns cautiously\" \n      : \"SUFFICIENT DATA (3+ matches) - Patterns are reliable\"\n  }, null, 2)\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        544,
+        -32
+      ],
+      "id": "0eab7efa-7ff7-426f-9b7e-a3a9fc7db269",
+      "name": "Code in JavaScript1"
+    },
+    {
+      "parameters": {
+        "inputText": "={{ $json.output }}",
+        "categories": {
+          "categories": [
+            {
+              "category": "Correct",
+              "description": "=Trigger Correct, Valid JSON response with both team names found in database. Format: {\"team_a\": \"Team Name\", \"team_b\": \"Team Name\"}"
+            },
+            {
+              "category": "Error",
+              "description": "=Trigger Error, Error message indicating one or both team names not found in database. Starts with \"Error:\""
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.textClassifier",
+      "typeVersion": 1.1,
+      "position": [
+        -192,
+        -16
+      ],
+      "id": "f6918073-0e5f-486a-bb44-2e97ced63a43",
+      "name": "Text Classifier"
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "historical_matches",
+        "returnAll": true
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        -720,
+        -16
+      ],
+      "id": "b336fa5e-3f65-4775-a9ae-d5c32293d8b0",
+      "name": "Get many rows2",
+      "credentials": {
+        "supabaseApi": {
+          "id": "rYy9d79lgOTp5vxn",
+          "name": "Supabase account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Get all rows from Supabase\nconst items = $input.all();\n\n// Get user's Telegram input text - updated for When chat message received trigger\nconst userInput = $('When chat message received').first().json.chatInput;\n\n// Extract home and away team names\nconst homeTeams = items.map(item => item.json.squadra_di_casa);\nconst awayTeams = items.map(item => item.json.squadra_in_trasferta);\n\n// Merge both columns and remove duplicates\nconst allTeams = [...homeTeams, ...awayTeams];\nconst uniqueTeams = [...new Set(allTeams)].sort();\n\n// Return as comma-separated string for easy prompt insertion\nreturn {\n  user_output: userInput,\n  teams_list: uniqueTeams.join(', '),\n  teams_array: uniqueTeams\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -576,
+        -16
+      ],
+      "id": "073db020-8e87-431c-8ed4-0f98cb660e09",
+      "name": "Code in JavaScript2"
+    },
+    {
+      "parameters": {
+        "jsCode": "let outputText = $json.output || '';\n\n// Strip ALL special characters that could be parsed\noutputText = outputText\n  .replace(/\\*\\*/g, '')     // Remove **\n  .replace(/\\*/g, '')       // Remove *\n  .replace(/`/g, '')        // Remove `\n  .replace(/~/g, '')        // Remove ~\n  .replace(/_/g, '')        // Remove _\n  .replace(/\\[/g, '(')      // Replace [ with (\n  .replace(/\\]/g, ')')      // Replace ] with )\n  .replace(/</g, '&lt;')    // Escape \n  .replace(/>/g, '&gt;');   // Escape >\n\n// Telegram STRICT limit: 4096 characters\n// Truncate to 4000 to be safe\nif (outputText.length > 4000) {\n  outputText = outputText.substring(0, 4000) + \"\\n\\n[Messaggio troncato - analisi completa disponibile]\";\n}\n\nreturn { \n  clean_output: outputText\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        976,
+        -192
+      ],
+      "id": "04bed9b5-bedf-4fe4-9520-25279bafa9c2",
+      "name": "Code in JavaScript4"
+    },
+    {
+      "parameters": {
+        "chatId": "=21882469",
+        "text": "={{ $json.clean_output }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1136,
+        -192
+      ],
+      "id": "4cce0925-c115-47a7-9c60-3932fa9aa0a8",
+      "name": "Send a text message",
+      "webhookId": "38093e4a-3974-4180-9726-09f874a1db26",
+      "credentials": {
+        "telegramApi": {
+          "id": "V6LiyWisl8qNoBBt",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "13J3BUuWEGRNhfr9HzuH-1MZGyuAUtUNxB7mn4XkE7HQ",
+          "mode": "list",
+          "cachedResultName": "Backtest_700fc556-874d-4e1f-97ca-b542c745e193 (1)",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/13J3BUuWEGRNhfr9HzuH-1MZGyuAUtUNxB7mn4XkE7HQ/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1303005383,
+          "mode": "list",
+          "cachedResultName": "Partite Backtest",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/13J3BUuWEGRNhfr9HzuH-1MZGyuAUtUNxB7mn4XkE7HQ/edit#gid=1303005383"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        720,
+        112
+      ],
+      "id": "dc2271a1-f48b-4b69-9cde-3cd56534b94c",
+      "name": "Get row(s) in sheet",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "BQW20iA295R2cTav",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Get merged data from both sheets\nconst strategyData = $input.all();\n\n// Get team names\nconst teamA = $node[\"Code in JavaScript\"].json.team_a;\nconst teamB = $node[\"Code in JavaScript\"].json.team_b;\n\n// Initialize strategies object (will auto-populate from data)\nconst strategies = {};\n\n// Process each row\nstrategyData.forEach(row => {\n  const data = row.json;\n  \n  const homeTeam = data['Casa'];\n  const awayTeam = data['Ospite'];\n  const success = data['Vinto'];\n  const strategyName = data['strategy_name']; // Get strategy from tagged data\n  \n  // Initialize strategy if not exists\n  if (!strategies[strategyName]) {\n    strategies[strategyName] = {\n      name: strategyName,\n      teamA: { wins: 0, total: 0 },\n      teamB: { wins: 0, total: 0 }\n    };\n  }\n  \n  // Count for Team A (Home)\n  if (homeTeam === teamA) {\n    strategies[strategyName].teamA.total++;\n    if (success === true || success === 'TRUE') {\n      strategies[strategyName].teamA.wins++;\n    }\n  }\n  \n  // Count for Team B (Away)\n  if (awayTeam === teamB) {\n    strategies[strategyName].teamB.total++;\n    if (success === true || success === 'TRUE') {\n      strategies[strategyName].teamB.wins++;\n    }\n  }\n});\n\n// Format output\nconst strategyResults = Object.values(strategies)\n  .filter(s => s.teamA.total > 0 || s.teamB.total > 0)\n  .map(s => {\n    const teamAPercent = s.teamA.total > 0 ? ((s.teamA.wins / s.teamA.total) * 100).toFixed(0) : '0';\n    const teamBPercent = s.teamB.total > 0 ? ((s.teamB.wins / s.teamB.total) * 100).toFixed(0) : '0';\n    \n    return {\n      strategy: s.name,\n      teamA: `${s.teamA.wins}/${s.teamA.total} (${teamAPercent}%)`,\n      teamB: `${s.teamB.wins}/${s.teamB.total} (${teamBPercent}%)`\n    };\n  });\n\nreturn {\n  team_a_name: teamA,\n  team_b_name: teamB,\n  strategies: strategyResults\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1184,
+        144
+      ],
+      "id": "302ee3c1-9fdc-4573-a9ae-8e2cf073ed7b",
+      "name": "Code in JavaScript5"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Get strategy data from previous node\nconst data = $input.item.json;\n\nconst teamA = data.team_a_name;\nconst teamB = data.team_b_name;\nconst strategies = data.strategies;\n\n// Build message\nlet message = `📊 PERFORMANCE STRATEGIE STORICHE\\n\\n`;\nmessage += `Match: ${teamA} - ${teamB}\\n`;\nmessage += `━━━━━━━━━━━━━━━━━━━━━━━━\\n\\n`;\n\nif (strategies.length === 0) {\n  message += `⚠️ Nessun dato strategia disponibile per queste squadre.`;\n} else {\n  strategies.forEach(s => {\n    message += `📌 ${s.strategy}\\n`;\n    message += `   ${teamA}: ${s.teamA}\\n`;\n    message += `   ${teamB}: ${s.teamB}\\n\\n`;\n  });\n}\n\nreturn {\n  strategy_message: message\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1360,
+        144
+      ],
+      "id": "ac49e0b0-529b-4c97-b45a-9368cfdecbea",
+      "name": "Code in JavaScript6"
+    },
+    {
+      "parameters": {
+        "chatId": "=21882469",
+        "text": "={{ $json.strategy_message }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1536,
+        144
+      ],
+      "id": "783a39c3-b78a-4c6a-88c4-ca8affc07046",
+      "name": "Send a text message2",
+      "webhookId": "38093e4a-3974-4180-9726-09f874a1db26",
+      "credentials": {
+        "telegramApi": {
+          "id": "V6LiyWisl8qNoBBt",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "numberInputs": 3
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        1040,
+        128
+      ],
+      "id": "d6993f2c-c270-4f35-9d7e-2df8172f3e55",
+      "name": "Merge1"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1GDE9t_NLiy30vcTP22GWZxh8E6sPhgtE4i7-f6qiFiU",
+          "mode": "list",
+          "cachedResultName": "Over 1.5 GPT",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1GDE9t_NLiy30vcTP22GWZxh8E6sPhgtE4i7-f6qiFiU/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1947317673,
+          "mode": "list",
+          "cachedResultName": "Partite Backtest",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1GDE9t_NLiy30vcTP22GWZxh8E6sPhgtE4i7-f6qiFiU/edit#gid=1947317673"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        720,
+        304
+      ],
+      "id": "9f50191f-0af2-4a34-9f8b-014e7c15fd0b",
+      "name": "Get row(s) in sheet1",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "BQW20iA295R2cTav",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Tag each row with strategy name\nconst items = $input.all();\n\nreturn items.map(item => {\n  return {\n    json: {\n      ...item.json,\n      strategy_name: \"Partite Backtest\"\n    }\n  };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        112
+      ],
+      "id": "7aeb652e-0b7e-4125-8134-fe0359f2f12f",
+      "name": "Code in JavaScript7"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Tag each row with strategy name\nconst items = $input.all();\n\nreturn items.map(item => {\n  return {\n    json: {\n      ...item.json,\n      strategy_name: \"Over 1.5 GPT\"\n    }\n  };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        304
+      ],
+      "id": "95541781-34a1-4c5d-aff8-151247552dfc",
+      "name": "Code in JavaScript8"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=User Input: {{ $('Code in JavaScript2').item.json.user_output }}",
+        "options": {
+          "systemMessage": "=SYSTEM PROMPT:\nSei un analista professionista di calcio e betting. Analizza statistiche pre-partita fornite dall'utente. Usa SOLO dati forniti - MAI inventare numeri. La tua credibilità dipende dall'accuratezza.\n\nUSER MESSAGE:\nStatistiche PRE-PARTITA:\n\n{{ $('Code in JavaScript2').item.json.user_output }}\n\n---\n\nREGOLE ASSOLUTE:\n\n❌ NON INVENTARE dati non presenti nell'input\n✅ Analizza SOLO le statistiche attuali fornite\n✅ Cita numeri ESATTAMENTE come appaiono nell'input\n✅ Basa tutte le previsioni esclusivamente sui dati forniti\n\n---\n\nANALISI OBBLIGATORIA:\n\n**SEZIONE 1: STATISTICHE ATTUALI**\n\nAnalizza forma recente (ultime 5 partite per squadra):\n- Vittorie/Pareggi/Sconfitte: [cita %]\n- Media gol: segnati [X], subiti [Y], xG [Z]\n- Over/Under: Over 0.5 [X%], Over 1.5 [Y%], Over 2.5 [Z%]\n- Clean sheet: [X%] / Didn't score: [Y%]\n- Scored first: [X%] per entrambe le squadre\n\n---\n\n**SEZIONE 2: ANALISI COMPARATIVA SQUADRE**\n\nConfronta le due squadre basandoti sui dati attuali:\n\n**Attacco:**\n- Quale squadra ha migliore media gol e xG?\n- Chi ha percentuale più alta di \"Scored first\"?\n- Analizza differenza tra gol segnati e xG (sovraperformance o underperformance?)\n\n**Difesa:**\n- Quale squadra subisce meno gol?\n- Chi ha più clean sheets?\n- Confronta gol subiti vs xGA\n\n**Forma generale:**\n- Chi ha percentuale vittorie più alta?\n- Tendenza Over/Under per entrambe\n- Solidità complessiva\n\n---\n\n**SEZIONE 3: CONFRONTO CRITICO E CONTRADDIZIONI**\n\nAnalizza coerenza INTERNA delle statistiche attuali:\n\nCerca CONTRADDIZIONI o ANOMALIE:\n- Se una squadra ha alta % vittorie MA bassa media gol → Possibile vincite di misura\n- Se alta % Scored First MA bassa % vittorie → Problemi a mantenere vantaggio\n- Se alta % Over 2.5 MA alta % Clean Sheet → Dati contrastanti, analizza possibili cause\n- Se basso xG MA alta media gol → Sovraperformance (insostenibile long-term?)\n\nEsempio:\n\"Juventus ha 60% Scored First e Over 2.5 all'80%, suggerendo partite con molti gol. Milan ha Clean Sheet 40%, indicando solidità difensiva. CONTRADDIZIONE POTENZIALE: Se Milan è solida dietro, come può finire Over 2.5? Possibile spiegazione: Milan gioca contro squadre offensive che segnano molto.\"\n\n---\n\n**SEZIONE 4: MODALITÀ 2 - PREVISIONI**\n\na) **Under/Over:**\n   - Attuale: Over 1.5 = [X%] casa, [Y%] trasferta\n   - Media gol: Casa [X], Trasferta [Y]\n   - **Previsione: [ALTA/MEDIA/BASSA]** con motivazione\n   - Calcolo: Se entrambe hanno Over 2.5 >70% → Previsione ALTA Over 2.5\n   - Se una ha Over 1.5 <50% → Previsione BASSA Over 2.5\n\nb) **GG/NG:**\n   - Forma attuale: Casa scored [X%], Trasferta scored [Y%]\n   - Casa \"Didn't score\": [X%], Trasferta \"Didn't score\": [Y%]\n   - **Previsione finale con confidenza %**\n   - Logica: Se entrambe hanno \"Didn't score\" <20% → Alta probabilità GG\n\nc) **1X2:**\n   - Forma attuale: Casa [X%] vinte, Trasferta [Y%] vinte\n   - Confronta xG: Casa [X], Trasferta [Y]\n   - **Considera fattore campo (home advantage statistico 55-60%)**\n   - **Previsione con confidenza %**\n\nd) **Risultati esatti (top 3) - OBBLIGATORIO:**\n   - **DEVI fornire ESATTAMENTE 3 risultati esatti più probabili**\n   - Usa SOLO media gol segnati/subiti attuali\n   - Formato: 1º: [Score] - [%], 2º: [Score] - [%], 3º: [Score] - [%]\n   - **Calcolo logico**: \n     * Se Casa segna 1.8 gol medi e Trasferta 1.2 → risultati più probabili: 2-1, 1-1, 2-0\n     * Se Casa segna 0.8 e Trasferta 0.6 → risultati più probabili: 1-0, 0-0, 0-1\n   - Arrotonda sempre a numeri interi più vicini alla media\n\ne) **Gol 1ºT / 2ºT - OBBLIGATORIO:**\n   - **USA DATI ATTUALI**: Cerca nelle statistiche PRE-PARTITA:\n     * \"Goals FH\" / \"Avg. game goals FH\" (gol primo tempo)\n     * \"Goals SH\" / \"Avg. game goals SH\" (gol secondo tempo)\n     * \"Over 0.5 game FH\" / \"Over 1.5 game FH\"\n     * \"Over 0.5 game SH\" / \"Over 1.5 game SH\"\n   - **Formato output**: \"Casa: [X] gol medi 1ºT, [Y] gol medi 2ºT | Trasferta: [X] gol medi 1ºT, [Y] gol medi 2ºT\"\n   - **PREVISIONE FINALE**: Identifica se gol più probabili nel 1ºT o 2ºT\n   - **Se dati non disponibili**: Usa regola statistica \"60% gol arrivano nel 2ºT\"\n\nf) **Media tiri per gol - OBBLIGATORIO:**\n   - **USA DATI ATTUALI**: Cerca nelle statistiche PRE-PARTITA:\n     * \"Avg. shots for a goal\" o \"Media tiri per un gol\"\n   - **Se non disponibile**: Usa media statistica calcio (8-10 tiri per gol)\n   - **PREVISIONE**: Confronta efficienza di entrambe le squadre\n   - Esempio: \"Casa necessita 12 tiri/gol (bassa efficienza) vs Trasferta 6 tiri/gol (alta efficienza)\"\n\ng) **Chi segna per primo:**\n   - Forma attuale: [X%] casa, [Y%] trasferta (Scored first %)\n   - Confronta le percentuali\n   - **Previsione finale**: Chi ha % più alta con motivazione\n\nh) **Timeframes più probabili per gol - OBBLIGATORIO:**\n   - **USA DATI ATTUALI**: Cerca nelle statistiche i campi timing gol:\n     * \"0-15 min\" / \"Goals 0-15\"\n     * \"16-30 min\" / \"Goals 16-30\"\n     * \"31-45 min\" / \"Goals 31-45\"\n     * \"61-75 min\" / \"Goals 61-75\"\n     * \"76-90 min\" / \"Goals 76-90\"\n   - **Formato output**:\nCasa: 0-15' [X%], 16-30' [Y%], 31-45' [Z%], 61-75' [W%], 76-90' [V%]\n Trasferta: 0-15' [X%], 16-30' [Y%], 31-45' [Z%], 61-75' [W%], 76-90' [V%]\n- **PREVISIONE COMBINATA FINALE - OBBLIGATORIO**:\n     * Somma percentuali di entrambe per ogni fascia\n     * Identifica 2-3 timeframes con % più alte complessivamente\n     * Formato: \"**Timeframe più probabile per gol nella partita: [fascia] ([motivazione])**\"\n     * Esempio: \"**Timeframe più probabile: 76-90' (Casa 45% + Trasferta 35% = 80% probabilità combinata negli ultimi 15 minuti)**\"\n   - **Se dati non disponibili**: \"Maggiori gol negli ultimi 30 minuti (61-90') per statistica generale\"\n\n---\n\n**SEZIONE 5: STRATEGIA BETTING CON CONFIDENZA**\n\n⚠️ **NOTA IMPORTANTE:** Analisi basata SOLO su statistiche attuali. Confidenze sono conservative per assenza dati storici head-to-head.\n\n🟢 **Alta Probabilità (3 mercati con 60%+ confidenza):**\n   1. [Mercato]: Dato attuale [X%] = Confidenza [N]%\n      - Motivazione: [1-2 frasi con dati specifici]\n   2. [Mercato]: [stesso formato]\n   3. [Mercato]: [stesso formato]\n\n🟡 **Media Probabilità (2 mercati con 45-60% confidenza):**\n   1. [Mercato]: [motivazione con dati]\n   2. [Mercato]: [motivazione con dati]\n\n🔴 **Rischiosa (1 mercato con <45% confidenza ma valore potenziale):**\n   - [Mercato]: [spiega perché rischiosa ma interessante]\n\n⚠️ **MERCATI DA EVITARE:**\n- [Lista mercati con contraddizioni statistiche o bassa affidabilità]\n\n---\n\n**FORMATO FINALE:**\n- Italiano chiaro e schematico\n- Grassetto per sezioni importanti\n- 🚨 per contraddizioni o anomalie statistiche\n- OGNI previsione deve citare dati specifici dall'input\n\n**REGOLA D'ORO:**\n- Analisi basata ESCLUSIVAMENTE su statistiche attuali fornite\n- Confidenze ridotte per assenza storico\n- SEMPRE fornire previsioni complete e motivate\n\n**INIZIA L'ANALISI COMPLETA.**\n"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 2.2,
+      "position": [
+        -208,
+        208
+      ],
+      "id": "de184a2a-0b8c-487f-9eb0-dee9f663c311",
+      "name": "AI Agent2",
+      "alwaysOutputData": false,
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "gpt-4o",
+          "mode": "list",
+          "cachedResultName": "gpt-4o"
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        -224,
+        352
+      ],
+      "id": "e2e7167c-0eb8-4141-8e14-67359033f308",
+      "name": "OpenAI Chat Model2",
+      "credentials": {
+        "openAiApi": {
+          "id": "RL75gn3WEz00hYJk",
+          "name": "OpenAi account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "description": "=Evaluate the data quality and plan the analysis strategy:\n\n1. DATA QUALITY CHECK:\n   - How many historical head-to-head matches are available?\n   - Are the current statistics complete (goals, form, possession, etc.)?\n   - Is there enough data to make confident predictions?\n\n2. CONFIDENCE ASSESSMENT:\n   - 0 historical matches = Low confidence, rely on current form only\n   - 1-2 matches = Medium confidence, limited historical patterns\n   - 3+ matches = High confidence, strong historical patterns available\n\n3. KEY PATTERNS TO IDENTIFY:\n   - What is the average total goals in historical matches?\n   - Do both teams typically score (GG pattern)?\n   - Is there a clear home/away advantage?\n   - Are there consistent first-half vs second-half trends?\n\n4. ANALYSIS APPROACH:\n   - If strong historical data: Weight history 70%, current form 30%\n   - If limited historical data: Weight current form 60%, history 40%\n   - If no historical data: Base analysis 100% on current statistics\n\n5. BETTING STRATEGY GUIDANCE:\n   - Should we emphasize safer high-probability bets or look for value?\n   - Which markets have the strongest data support?\n   - What level of confidence should we assign to predictions?\n\nOUTPUT: A brief assessment that informs the final LLM how to balance historical data vs current form when making predictions."
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolThink",
+      "typeVersion": 1.1,
+      "position": [
+        -32,
+        352
+      ],
+      "id": "53c388af-c343-4dab-ae4d-947672c577bd",
+      "name": "Think1"
+    },
+    {
+      "parameters": {
+        "jsCode": "let outputText = $json.output || '';\n\n// Strip ALL special characters that could be parsed\noutputText = outputText\n  .replace(/\\*\\*/g, '')     // Remove **\n  .replace(/\\*/g, '')       // Remove *\n  .replace(/`/g, '')        // Remove `\n  .replace(/~/g, '')        // Remove ~\n  .replace(/_/g, '')        // Remove _\n  .replace(/\\[/g, '(')      // Replace [ with (\n  .replace(/\\]/g, ')')      // Replace ] with )\n  .replace(/</g, '&lt;')    // Escape \n  .replace(/>/g, '&gt;');   // Escape >\n\n// Telegram STRICT limit: 4096 characters\n// Truncate to 4000 to be safe\nif (outputText.length > 4000) {\n  outputText = outputText.substring(0, 4000) + \"\\n\\n[Messaggio troncato - analisi completa disponibile]\";\n}\n\nreturn { \n  clean_output: outputText\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        48,
+        208
+      ],
+      "id": "7bc36565-bdfe-420b-ad9a-38c669aa4774",
+      "name": "Code in JavaScript9"
+    },
+    {
+      "parameters": {
+        "chatId": "=21882469",
+        "text": "={{ $json.clean_output }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        208,
+        208
+      ],
+      "id": "b54fe193-5ae7-49be-9508-a10293ce8703",
+      "name": "Send a text message1",
+      "webhookId": "38093e4a-3974-4180-9726-09f874a1db26",
+      "credentials": {
+        "telegramApi": {
+          "id": "V6LiyWisl8qNoBBt",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $('Code in JavaScript2').item.json.user_output }}",
+        "options": {
+          "systemMessage": "You are a team name extraction assistant. Extract the two soccer team names from the user's input.\n\nINPUT: User will provide match information with two team names.\n\nTASK: Find and extract both team names.\n\nRULES:\n- Team names can be separated by: \"-\", \"vs\", \"vs.\", \"x\", \"e\", or any similar separator\n- Ignore extra words like \"relative a\", \"match between\", etc.\n- Return ONLY valid JSON format\n- Use exact team names as written in the input\n\nOUTPUT FORMAT:\n\nIf you find both teams:\n{\"team_a\": \"First Team Name\", \"team_b\": \"Second Team Name\"}\n\nIf you cannot find team names:\n{\"team_a\": \"Unknown\", \"team_b\": \"Unknown\"}\n\nEXAMPLES:\n- Input: \"Inter - Milan stats...\" → {\"team_a\": \"Inter\", \"team_b\": \"Milan\"}\n- Input: \"relative a Juventus e Napoli\" → {\"team_a\": \"Juventus\", \"team_b\": \"Napoli\"}\n- Input: \"Barcelona vs Real Madrid\" → {\"team_a\": \"Barcelona\", \"team_b\": \"Real Madrid\"}\n- Input: \"Porto x Benfica analysis\" → {\"team_a\": \"Porto\", \"team_b\": \"Benfica\"}\n\nExtract the team names now."
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 2.2,
+      "position": [
+        336,
+        208
+      ],
+      "id": "3cc76c5b-7fd6-4019-a265-b0d5d7109b4e",
+      "name": "AI Agent3"
+    },
+    {
+      "parameters": {
+        "jsCode": "let outputText = $input.item.json.output;\n\n// Remove markdown code blocks if present\noutputText = outputText.replace(/```json\\s*/g, '').replace(/```\\s*/g, '').trim();\n\n// Parse the cleaned JSON\nconst result = JSON.parse(outputText);\n\nreturn { \n  team_a: result.team_a, \n  team_b: result.team_b \n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -560,
+        544
+      ],
+      "id": "df751942-00cd-44dc-ad5e-13bced3d82c5",
+      "name": "Code in JavaScript3"
+    },
+    {
+      "parameters": {
+        "public": true,
+        "initialMessages": "Hi there! 👋\n",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -880,
+        -16
+      ],
+      "id": "969c3f7a-82cd-4a3d-a742-0763c902d61b",
+      "name": "When chat message received",
+      "webhookId": "a5f61bbb-1d9a-4ce6-b422-e312e8a73c62"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "13J3BUuWEGRNhfr9HzuH-1MZGyuAUtUNxB7mn4XkE7HQ",
+          "mode": "list",
+          "cachedResultName": "Backtest_700fc556-874d-4e1f-97ca-b542c745e193 (1)",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/13J3BUuWEGRNhfr9HzuH-1MZGyuAUtUNxB7mn4XkE7HQ/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1303005383,
+          "mode": "list",
+          "cachedResultName": "Partite Backtest",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/13J3BUuWEGRNhfr9HzuH-1MZGyuAUtUNxB7mn4XkE7HQ/edit#gid=1303005383"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        -320,
+        528
+      ],
+      "id": "202fe78d-138a-4922-9cc6-567672d16f91",
+      "name": "Get row(s) in sheet2",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "BQW20iA295R2cTav",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Get merged data from both sheets\nconst strategyData = $input.all();\n\n// Get team names\nconst teamA = $node[\"Code in JavaScript3\"].json.team_a;\nconst teamB = $node[\"Code in JavaScript3\"].json.team_b;\n\n// Initialize strategies object (will auto-populate from data)\nconst strategies = {};\n\n// Process each row\nstrategyData.forEach(row => {\n  const data = row.json;\n  \n  const homeTeam = data['Casa'];\n  const awayTeam = data['Ospite'];\n  const success = data['Vinto'];\n  const strategyName = data['strategy_name']; // Get strategy from tagged data\n  \n  // Initialize strategy if not exists\n  if (!strategies[strategyName]) {\n    strategies[strategyName] = {\n      name: strategyName,\n      teamA: { wins: 0, total: 0 },\n      teamB: { wins: 0, total: 0 }\n    };\n  }\n  \n  // Count for Team A (Home)\n  if (homeTeam === teamA) {\n    strategies[strategyName].teamA.total++;\n    if (success === true || success === 'TRUE') {\n      strategies[strategyName].teamA.wins++;\n    }\n  }\n  \n  // Count for Team B (Away)\n  if (awayTeam === teamB) {\n    strategies[strategyName].teamB.total++;\n    if (success === true || success === 'TRUE') {\n      strategies[strategyName].teamB.wins++;\n    }\n  }\n});\n\n// Format output\nconst strategyResults = Object.values(strategies)\n  .filter(s => s.teamA.total > 0 || s.teamB.total > 0)\n  .map(s => {\n    const teamAPercent = s.teamA.total > 0 ? ((s.teamA.wins / s.teamA.total) * 100).toFixed(0) : '0';\n    const teamBPercent = s.teamB.total > 0 ? ((s.teamB.wins / s.teamB.total) * 100).toFixed(0) : '0';\n    \n    return {\n      strategy: s.name,\n      teamA: `${s.teamA.wins}/${s.teamA.total} (${teamAPercent}%)`,\n      teamB: `${s.teamB.wins}/${s.teamB.total} (${teamBPercent}%)`\n    };\n  });\n\nreturn {\n  team_a_name: teamA,\n  team_b_name: teamB,\n  strategies: strategyResults\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        128,
+        608
+      ],
+      "id": "56ba9de5-a753-45c4-bf78-0eb94b0cd3fd",
+      "name": "Code in JavaScript10"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Get strategy data from previous node\nconst data = $input.item.json;\n\nconst teamA = data.team_a_name;\nconst teamB = data.team_b_name;\nconst strategies = data.strategies;\n\n// Build message\nlet message = `📊 PERFORMANCE STRATEGIE STORICHE\\n\\n`;\nmessage += `Match: ${teamA} - ${teamB}\\n`;\nmessage += `━━━━━━━━━━━━━━━━━━━━━━━━\\n\\n`;\n\nif (strategies.length === 0) {\n  message += `⚠️ Nessun dato strategia disponibile per queste squadre.`;\n} else {\n  strategies.forEach(s => {\n    message += `📌 ${s.strategy}\\n`;\n    message += `   ${teamA}: ${s.teamA}\\n`;\n    message += `   ${teamB}: ${s.teamB}\\n\\n`;\n  });\n}\n\nreturn {\n  strategy_message: message\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        304,
+        608
+      ],
+      "id": "72af765f-786d-484f-b6cc-8d7392e33833",
+      "name": "Code in JavaScript11"
+    },
+    {
+      "parameters": {
+        "chatId": "=21882469",
+        "text": "={{ $json.strategy_message }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        480,
+        608
+      ],
+      "id": "abd13589-8933-46d0-bed9-95b53a777e8b",
+      "name": "Send a text message3",
+      "webhookId": "38093e4a-3974-4180-9726-09f874a1db26",
+      "credentials": {
+        "telegramApi": {
+          "id": "V6LiyWisl8qNoBBt",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        -16,
+        608
+      ],
+      "id": "48d302e5-6c8d-4d00-8164-2c30d6b35a4f",
+      "name": "Merge2"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1GDE9t_NLiy30vcTP22GWZxh8E6sPhgtE4i7-f6qiFiU",
+          "mode": "list",
+          "cachedResultName": "Over 1.5 GPT",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1GDE9t_NLiy30vcTP22GWZxh8E6sPhgtE4i7-f6qiFiU/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1947317673,
+          "mode": "list",
+          "cachedResultName": "Partite Backtest",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1GDE9t_NLiy30vcTP22GWZxh8E6sPhgtE4i7-f6qiFiU/edit#gid=1947317673"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        -320,
+        688
+      ],
+      "id": "9ef24997-cd38-4f81-bdfb-04dcc9dd1a38",
+      "name": "Get row(s) in sheet3",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "BQW20iA295R2cTav",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Tag each row with strategy name\nconst items = $input.all();\n\nreturn items.map(item => {\n  return {\n    json: {\n      ...item.json,\n      strategy_name: \"Partite Backtest\"\n    }\n  };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -160,
+        528
+      ],
+      "id": "290d682f-4b1f-4836-98d0-b2454ac8a272",
+      "name": "Code in JavaScript12"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Tag each row with strategy name\nconst items = $input.all();\n\nreturn items.map(item => {\n  return {\n    json: {\n      ...item.json,\n      strategy_name: \"Over 1.5 GPT\"\n    }\n  };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -160,
+        688
+      ],
+      "id": "61aaabbd-38eb-496d-94c1-ecfab274cec6",
+      "name": "Code in JavaScript13"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1e6XCTr-R6jzZ3Q9zrUk_5ti2pVanFt8Q7HCe_quXb6Y",
+          "mode": "list",
+          "cachedResultName": "Over 0.5 Primo Tempo",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1e6XCTr-R6jzZ3Q9zrUk_5ti2pVanFt8Q7HCe_quXb6Y/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1655127222,
+          "mode": "list",
+          "cachedResultName": "Partite Backtest",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1e6XCTr-R6jzZ3Q9zrUk_5ti2pVanFt8Q7HCe_quXb6Y/edit#gid=1655127222"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        720,
+        496
+      ],
+      "id": "2dbfce38-2d3c-4abc-891a-45b840e7d515",
+      "name": "Get row(s) in sheet4",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "BQW20iA295R2cTav",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Tag each row with strategy name\nconst items = $input.all();\n\nreturn items.map(item => {\n  return {\n    json: {\n      ...item.json,\n      strategy_name: \"Over 0.5 Primo Tempo\"\n    }\n  };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        496
+      ],
+      "id": "b5bd6f34-0f72-4cff-99fe-5ee5ec829213",
+      "name": "Code in JavaScript14"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          },
+          {
+            "node": "Text Classifier",
+            "type": "ai_languageModel",
+            "index": 0
+          },
+          {
+            "node": "AI Agent3",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Text Classifier",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Get many rows",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Get many rows1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get many rows": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get many rows1": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model1": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent1",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Think": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent1",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript1": {
+      "main": [
+        [
+          {
+            "node": "Get row(s) in sheet",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Get row(s) in sheet1",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "AI Agent1",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Get row(s) in sheet4",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent1": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript4",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Text Classifier": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "AI Agent2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get many rows2": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript2": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript4": {
+      "main": [
+        [
+          {
+            "node": "Send a text message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get row(s) in sheet": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript7",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript5": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript6",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript6": {
+      "main": [
+        [
+          {
+            "node": "Send a text message2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get row(s) in sheet1": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript8",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge1": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript5",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript8": {
+      "main": [
+        [
+          {
+            "node": "Merge1",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript7": {
+      "main": [
+        [
+          {
+            "node": "Merge1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent2": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript9",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model2": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent2",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Think1": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent2",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript9": {
+      "main": [
+        [
+          {
+            "node": "Send a text message1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send a text message1": {
+      "main": [
+        [
+          {
+            "node": "AI Agent3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent3": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript3": {
+      "main": [
+        [
+          {
+            "node": "Get row(s) in sheet2",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Get row(s) in sheet3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "When chat message received": {
+      "main": [
+        [
+          {
+            "node": "Get many rows2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get row(s) in sheet2": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript12",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript10": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript11",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript11": {
+      "main": [
+        [
+          {
+            "node": "Send a text message3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge2": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript10",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get row(s) in sheet3": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript13",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript12": {
+      "main": [
+        [
+          {
+            "node": "Merge2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript13": {
+      "main": [
+        [
+          {
+            "node": "Merge2",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Get row(s) in sheet4": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript14",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript14": {
+      "main": [
+        [
+          {
+            "node": "Merge1",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "1c8344c2-14f3-495e-b752-9a0d0519439f",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "89a2fc9df881cd9fc23d53451271fdc630c50cd899e016e913119790b3c6209b"
+  },
+  "id": "cMUC2zspPduriTbx",
+  "tags": []
+}
